@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A Christmas Surprise</title>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0; width: 100vw; height: 100vh; overflow: hidden;
+  display: grid; place-items: center; padding: 42px;
+  background: radial-gradient(ellipse at 50% 35%, #254b3d, #102c25 65%, #081b17);
+  color: #fff4da; font-family: Georgia, serif;
+}
+.lights { position: fixed; inset: 12px; border: 2px solid #42634e; border-radius: 20px; pointer-events: none; }
+.bulb { position: absolute; width: 10px; height: 16px; border-radius: 45% 45% 50% 50%; background: var(--color); box-shadow: 0 0 12px 3px var(--color); animation: twinkle 2.6s ease-in-out infinite; animation-delay: var(--delay); }
+@keyframes twinkle { 0%,100% { opacity: 1; } 50% { opacity: .26; box-shadow: 0 0 3px var(--color); } }
+main { width: min(100%, 540px); max-height: 100%; overflow: auto; text-align: center; padding: 24px 0; }
+.eyebrow { font: 600 11px system-ui,sans-serif; letter-spacing: .25em; text-transform: uppercase; color: #d6bd86; }
+.ornament { font-size: 38px; color: #e6c982; margin-bottom: 18px; }
+h1 { font-size: clamp(36px, 7vw, 68px); font-weight: normal; line-height: 1.03; margin: 20px 0; }
+p { line-height: 1.6; color: #e0dfcf; }
+form { display: grid; gap: 12px; max-width: 340px; margin: 28px auto 0; }
+input, button { font: 16px system-ui,sans-serif; padding: 14px 18px; border-radius: 8px; }
+input { width: 100%; text-align: center; color: #fff4da; background: #ffffff0c; border: 1px solid #b1a17b; }
+input::placeholder { color: #c4c5b6; }
+button { border: 0; color: #fff4da; background: #a52c39; font-weight: 600; cursor: pointer; }
+button:hover { background: #bc3947; }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 3px solid #f5ce77; outline-offset: 4px; }
+#status { min-height: 1.5em; margin: 16px 0 0; color: #ffdab0; font: 15px system-ui,sans-serif; }
+#reveal { max-width: 100%; max-height: calc(100vh - 105px); object-fit: contain; border-radius: 6px; box-shadow: 0 10px 40px #0008; }
+main.revealed { width: 100%; overflow: hidden; }
+[hidden] { display: none !important; }
+@media (prefers-reduced-motion: reduce) { .bulb { animation: none; } }
+</style>
+</head>
+<body>
+<div class="lights" aria-hidden="true"></div>
+<main>
+  <section id="guess">
+    <div class="ornament" aria-hidden="true">✦ ❄ ✦</div>
+    <div class="eyebrow">A little Christmas mystery</div>
+    <h1>A Christmas<br>Surprise</h1>
+    <p>Something special is waiting to be unwrapped.<br>Can you guess the magic word?</p>
+    <form id="form">
+      <input id="password" type="text" aria-label="Your guess" placeholder="Enter your guess" required autocomplete="off" autocapitalize="off" spellcheck="false">
+      <button id="submit" type="submit">Unwrap the surprise ✦</button>
+    </form>
+    <div id="status" role="status" aria-live="polite"></div>
+  </section>
+  <img id="reveal" alt="The big Christmas announcement" hidden>
+</main>
+<script>
+const lights = document.querySelector('.lights');
+const colors = ['#ff4655', '#ffce66', '#57e6a1', '#73b7ff', '#fff4c9'];
+function drawLights() {
+  lights.replaceChildren();
+  const w = lights.clientWidth, h = lights.clientHeight;
+  const perimeter = 2 * (w + h), count = Math.max(4, Math.round(perimeter / 30));
+  for (let i = 0; i < count; i++) {
+    let d = i * perimeter / count, x, y, rotation;
+    if (d < w) { x = d; y = 0; rotation = 0; }
+    else if (d < w + h) { x = w; y = d - w; rotation = 90; }
+    else if (d < 2 * w + h) { x = 2 * w + h - d; y = h; rotation = 0; }
+    else { x = 0; y = perimeter - d; rotation = 90; }
+    const bulb = document.createElement('span');
+    bulb.className = 'bulb';
+    bulb.style.cssText = `left:${x}px;top:${y}px;transform:translate(-50%,-50%) rotate(${rotation}deg);--color:${colors[i % colors.length]};--delay:${-(i * .43 % 2.6)}s;`;
+    lights.append(bulb);
+  }
+}
+drawLights();
+window.addEventListener('resize', drawLights);
+
+async function digestMessage(message) {
+  const msgUint8 = new TextEncoder().encode(message);
+  const hashBuffer = await window.crypto.subtle.digest("SHA-256", msgUint8);
+  const bytes = new Uint8Array(hashBuffer);
+  return typeof bytes.toHex === 'function'
+    ? bytes.toHex()
+    : Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('');
+}
+
+const form = document.getElementById('form');
+const input = document.getElementById('password');
+const button = document.getElementById('submit');
+const status = document.getElementById('status');
+const reveal = document.getElementById('reveal');
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (button.disabled) return;
+  button.disabled = true;
+  input.readOnly = true;
+  status.textContent = 'Checking your guess…';
+  try {
+    if (!window.crypto?.subtle) {
+      status.textContent = 'Please open this page over HTTPS and try again.';
+      return;
+    }
+    const hash = await digestMessage(input.value);
+    const url = `https://f80d834.s3.us-east-1.amazonaws.com/${hash}.jpg`;
+    // Load the image directly, so S3 does not need CORS headers.
+    await new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        reveal.onload = reveal.onerror = null;
+        reveal.removeAttribute('src');
+        reject(new Error('Image request timed out'));
+      }, 15000);
+      const finish = (callback) => {
+        clearTimeout(timeout);
+        reveal.onload = reveal.onerror = null;
+        callback();
+      };
+      reveal.onload = () => finish(resolve);
+      reveal.onerror = () => finish(reject);
+      reveal.src = url;
+    });
+    document.getElementById('guess').hidden = true;
+    document.querySelector('main').classList.add('revealed');
+    reveal.hidden = false;
+  } catch {
+    status.textContent = 'Not quite! Try again!';
+    input.focus();
+    input.select();
+  } finally {
+    button.disabled = false;
+    input.readOnly = false;
+  }
+});
+</script>
+</body>
+</html>
